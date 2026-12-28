@@ -297,6 +297,32 @@ def cmd_stop(directory: str) -> None:
     clear_run_id(recipe_dir, run_id)
 
 
+def cmd_promote(directory: str) -> None:
+    recipe_dir = Path(directory).resolve()
+    if recipe_dir.parent != ROOT / "recipes":
+        sys.exit(f"error: recipe must be under recipes/: {directory}")
+    if not (recipe_dir / "stone.yaml").is_file():
+        sys.exit(f"error: recipe not found: {directory}")
+
+    global_repo = ROOT.parent / "recipes"
+    if not global_repo.is_dir():
+        sys.exit(f"error: global recipes repo not found: {global_repo}")
+
+    pkg = recipe_dir.name
+    dest = global_repo / pkg[0].lower() / pkg
+    if dest.is_dir():
+        shutil.rmtree(dest)
+    elif dest.exists():
+        dest.unlink()
+
+    shutil.copytree(
+        recipe_dir,
+        dest,
+        ignore=shutil.ignore_patterns(".gh-run", "*.stone"),
+    )
+    print(f"Promoted {display_path(recipe_dir)} -> {os.path.relpath(dest, ROOT)}")
+
+
 def fetch_one(recipe_dir: Path) -> int:
     display = display_path(recipe_dir)
 
@@ -404,6 +430,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     build_parser.add_argument("directory", help="path to the package directory")
     stop_parser = subparsers.add_parser("stop", help="cancel a running recipe build")
     stop_parser.add_argument("directory", help="path to the package directory")
+    promote_parser = subparsers.add_parser(
+        "promote", help="copy a local recipe into the global recipes repo"
+    )
+    promote_parser.add_argument("directory", help="path to the package directory")
     subparsers.add_parser(
         "fetch", help="check saved builds in the current directory tree and download results"
     )
@@ -426,6 +456,9 @@ def main(argv: list[str]) -> int:
         return 0
     if args.command == "stop":
         cmd_stop(args.directory)
+        return 0
+    if args.command == "promote":
+        cmd_promote(args.directory)
         return 0
     if args.command == "watch":
         return cmd_watch(args.interval)

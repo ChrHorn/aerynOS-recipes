@@ -28,6 +28,10 @@ gh-build directory:
 gh-stop path:
     cd "{{ invocation_directory() }}" && "{{ gh_recipe }}" stop "{{ path }}"
 
+# Copy a local recipe into the sibling global recipes repo
+promote directory:
+    cd "{{ invocation_directory() }}" && "{{ gh_recipe }}" promote "{{ directory }}"
+
 # Check saved GitHub builds and download finished results
 gh-fetch:
     "{{ gh_recipe }}" fetch
