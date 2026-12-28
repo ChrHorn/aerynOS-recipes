@@ -11,6 +11,7 @@ boulder_args := env('BOULDER_ARGS', '')
 boulder_profile := env('BOULDER_PROFILE', 'local-x86_64')
 build_file := join(invocation_directory(), "stone.yaml")
 local_repo := env('LOCAL_REPO', '${HOME}/.cache/local_repo/x86_64')
+gh_recipe := join(justfile_directory(), "scripts/gh-recipe.py")
 
 # Build the stone.yaml recipe using boulder
 _build target:
@@ -20,19 +21,16 @@ _build target:
 build: (_build build_file)
 
 # Trigger a recipe build on GitHub and save the workflow run ID
-[no-cd]
 gh-build directory:
-    "{{ justfile_directory() }}/scripts/gh-recipe.py" build "{{ directory }}"
+    cd "{{ invocation_directory() }}" && "{{ gh_recipe }}" build "{{ directory }}"
 
 # Check saved GitHub builds and download finished results
-[no-cd]
 gh-fetch:
-    "{{ justfile_directory() }}/scripts/gh-recipe.py" fetch
+    "{{ gh_recipe }}" fetch
 
 # Watch saved GitHub builds until all are complete
-[no-cd]
 gh-watch:
-    "{{ justfile_directory() }}/scripts/gh-recipe.py" watch
+    "{{ gh_recipe }}" watch
 
 # Chroot into target from stone.yaml recipe with boulder
 _chroot target:

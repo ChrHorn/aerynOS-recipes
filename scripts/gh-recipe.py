@@ -16,7 +16,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = "build.yaml"
-GH_REF = os.environ.get("GH_REF") or "main"
+
+
+class RecipeError(Exception):
+    pass
 
 
 def gh(*args: str, cwd: Path | None = None, check: bool = True):
@@ -59,6 +62,35 @@ def run_url(run_id: str) -> str:
     return result.stdout.strip()
 
 
+def cleanup_branch(recipe_dir: Path) -> None:
+    branch = f"gh-build/{recipe_dir.name}"
+
+    result = subprocess.run(
+        ["jj", "bookmark", "delete", branch],
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        message = (result.stderr or result.stdout).strip()
+        if message:
+            print(f"warning: could not delete bookmark {branch}: {message}", file=sys.stderr)
+        return
+
+    result = subprocess.run(
+        ["jj", "git", "push", "--bookmark", branch],
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        message = (result.stderr or result.stdout).strip()
+        if message:
+            print(f"warning: could not delete remote branch {branch}: {message}", file=sys.stderr)
+
+
 def read_saved_run_id(recipe_dir: Path) -> str | None:
     try:
         return "".join((recipe_dir / ".gh-run").read_text(encoding="utf-8").split())
@@ -74,9 +106,11 @@ def clear_run_id(recipe_dir: Path, run_id: str) -> None:
 def read_run_id(recipe_dir: Path) -> str:
     saved = read_saved_run_id(recipe_dir)
     if saved is None:
-        sys.exit(f"error: could not read run ID from {display_path(recipe_dir / '.gh-run')}")
+        raise RecipeError(f"could not read run ID from {display_path(recipe_dir / '.gh-run')}")
     if not re.fullmatch(r"[0-9]+", saved):
-        sys.exit(f"error: invalid run ID in {display_path(recipe_dir / '.gh-run')}: '{saved}'")
+        raise RecipeError(
+            f"invalid run ID in {display_path(recipe_dir / '.gh-run')}: '{saved}'"
+        )
     return saved
 
 
@@ -141,7 +175,7 @@ def download_artifact(recipe_dir: Path, run_id: str) -> bool:
         return True
 
 
-def find_dispatched_run(pkg: str, before_id: int) -> str:
+def find_dispatched_run(title: str, before_id: int) -> str:
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         runs = gh_json(
@@ -153,7 +187,7 @@ def find_dispatched_run(pkg: str, before_id: int) -> str:
             for run in (runs if isinstance(runs, list) else [])
             if isinstance(run, dict)
             and int(run.get("databaseId") or 0) > before_id
-            and run.get("displayTitle") == f"Build {pkg}"
+            and run.get("displayTitle") == title
         ]
         if matches:
             return str(min(matches))
@@ -163,29 +197,75 @@ def find_dispatched_run(pkg: str, before_id: int) -> str:
 
 def cmd_build(directory: str) -> None:
     recipe_dir = Path(directory).resolve()
+    if recipe_dir.parent != ROOT / "recipes":
+        sys.exit(f"error: recipe must be under recipes/: {directory}")
     if not (recipe_dir / "stone.yaml").is_file():
         sys.exit(f"error: recipe not found: {directory}")
 
-    pkg = recipe_dir.name
     rel = display_path(recipe_dir)
-    print(f"Triggering build of {pkg} on ref {GH_REF}...")
+    pkg = recipe_dir.name
+    if shutil.which("jj") is None:
+        sys.exit("error: jj CLI is not installed")
+
+    existing = read_saved_run_id(recipe_dir)
+    if existing is not None:
+        url = run_url(existing)
+        print(
+            f"error: {rel} already has a tracked build (run {existing}{f': {url}' if url else ''}).",
+            file=sys.stderr,
+        )
+        print("Run 'just gh-fetch' to collect it before starting another build.", file=sys.stderr)
+        sys.exit(1)
+
+    branch = f"gh-build/{pkg}"
+    print(f"Pushing working-copy snapshot for {rel} to {branch}...")
+
+    jj_set = subprocess.run(
+        ["jj", "bookmark", "set", branch, "-r", "@"],
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+    if jj_set.returncode != 0:
+        message = (jj_set.stderr or jj_set.stdout).strip()
+        if message:
+            sys.stderr.write(message + "\n")
+        sys.exit("error: failed to create build bookmark")
+
+    jj_push = subprocess.run(
+        ["jj", "git", "push", "--bookmark", branch, "--allow-empty-description"],
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+    if jj_push.returncode != 0:
+        message = (jj_push.stderr or jj_push.stdout).strip()
+        if message:
+            sys.stderr.write(message + "\n")
+        cleanup_branch(recipe_dir)
+        sys.exit("error: failed to push build branch")
 
     runs = gh_json("run", "list", "--workflow", WORKFLOW, "--limit", "1", "--json", "databaseId")
     before_id = int(runs[0].get("databaseId") or 0) if isinstance(runs, list) and runs else 0
 
+    title = f"Build {pkg}"
     dispatch = gh(
-        "workflow", "run", WORKFLOW, "--ref", GH_REF, "-f", f"package={pkg}",
+        "workflow", "run", WORKFLOW, "--ref", branch,
+        "-f", f"package={pkg}",
         cwd=ROOT, check=False,
     )
     if dispatch.returncode != 0:
         sys.stderr.write((dispatch.stdout + dispatch.stderr).rstrip("\n") + "\n")
+        cleanup_branch(recipe_dir)
         sys.exit("error: failed to dispatch workflow")
 
     # gh workflow run prints the created run URL, so extract the run ID directly.
     match = re.search(r"actions/runs/([0-9]+)", dispatch.stdout)
     run_id = match.group(1) if match else ""
     if not run_id:
-        run_id = find_dispatched_run(pkg, before_id)
+        run_id = find_dispatched_run(title, before_id)
     if not run_id:
         sys.exit("error: workflow was dispatched but no matching run appeared within 30s")
 
@@ -202,7 +282,11 @@ def fetch_one(recipe_dir: Path) -> int:
         print(f"FAILED {display}: {message}", file=sys.stderr)
         return 1
 
-    run_id = read_run_id(recipe_dir)
+    try:
+        run_id = read_run_id(recipe_dir)
+    except RecipeError as error:
+        return fail(str(error))
+
     data = gh_json(
         "run", "view", run_id, "--json",
         "status,conclusion,createdAt,startedAt,updatedAt",
@@ -229,18 +313,30 @@ def fetch_one(recipe_dir: Path) -> int:
         duration_info = f", took {format_duration(end_time - start_time)}"
 
     if conclusion != "success":
-        return fail(f"run {run_id} concluded with {conclusion or 'unknown'}{duration_info}")
+        url = run_url(run_id)
+        print(
+            f"FAILED {display}: run {run_id} concluded with "
+            f"{conclusion or 'unknown'}{duration_info}",
+            file=sys.stderr,
+        )
+        if url:
+            print(f"  {url}", file=sys.stderr)
+        print(f"  Logs: gh run view {run_id} --log-failed", file=sys.stderr)
+        cleanup_branch(recipe_dir)
+        clear_run_id(recipe_dir, run_id)
+        return 1
 
     print(f"COMPLETED {display}: run {run_id} succeeded{duration_info}")
     if not download_artifact(recipe_dir, run_id):
         return 1
+    cleanup_branch(recipe_dir)
     clear_run_id(recipe_dir, run_id)
     return 0
 
 
 def find_run_dirs() -> list[Path]:
     return sorted(
-        path.parent for path in Path.cwd().rglob(".gh-run") if path.is_file()
+        path.parent for path in ROOT.rglob(".gh-run") if path.is_file()
     )
 
 
@@ -257,21 +353,26 @@ def fetch_available() -> list[tuple[Path, int]]:
 
 def cmd_fetch() -> int:
     results = fetch_available()
+    if not results:
+        print("No pending builds.")
     return 0 if all(code in (0, 2) for _, code in results) else 1
 
 
 def cmd_watch(interval: float) -> int:
+    failed = False
     try:
         while True:
             results = fetch_available()
+            if any(code not in (0, 2) for _, code in results):
+                failed = True
             if not any(code == 2 for _, code in results):
                 break
             time.sleep(interval)
     except KeyboardInterrupt:
-        print()
+        print("Interrupted; run 'just gh-watch' to resume.")
         return 130
 
-    return 0 if all(code == 0 for _, code in results) else 1
+    return 1 if failed or any(code not in (0, 2) for _, code in results) else 0
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
