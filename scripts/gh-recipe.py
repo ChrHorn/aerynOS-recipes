@@ -62,6 +62,14 @@ def run_url(run_id: str) -> str:
     return result.stdout.strip()
 
 
+def run_info(run_id: str) -> dict | None:
+    data = gh_json(
+        "run", "view", run_id, "--json", "status,conclusion,url",
+        cwd=ROOT, check=False,
+    )
+    return data if isinstance(data, dict) else None
+
+
 def cleanup_branch(recipe_dir: Path) -> None:
     branch = f"gh-build/{recipe_dir.name}"
 
@@ -209,13 +217,51 @@ def cmd_build(directory: str) -> None:
 
     existing = read_saved_run_id(recipe_dir)
     if existing is not None:
-        url = run_url(existing)
-        print(
-            f"error: {rel} already has a tracked build (run {existing}{f': {url}' if url else ''}).",
-            file=sys.stderr,
-        )
-        print("Run 'just gh-fetch' to collect it before starting another build.", file=sys.stderr)
-        sys.exit(1)
+        info = run_info(existing) or {}
+        url = info.get("url") or run_url(existing)
+        status = info.get("status") or ""
+        conclusion = info.get("conclusion") or ""
+        completed = status == "completed"
+        url_line = f"\n  {url}" if url else ""
+        if completed:
+            prompt = (
+                f"{rel} already has a finished build:\n"
+                f"  run {existing} ({conclusion or 'unknown'}){url_line}\n"
+                "Discard it and start a new build? [y/N] "
+            )
+        else:
+            prompt = (
+                f"{rel} already has a tracked build:\n"
+                f"  run {existing}{url_line}\n"
+                "Cancel it and start a new build? [y/N] "
+            )
+        try:
+            answer = input(prompt)
+        except EOFError:
+            answer = ""
+        if answer.strip().lower() not in ("y", "yes"):
+            print("Keeping existing build; run 'just gh-fetch' to collect it.", file=sys.stderr)
+            sys.exit(1)
+
+        if not completed:
+            result = gh("run", "cancel", existing, cwd=ROOT, check=False)
+            if result.returncode != 0:
+                # The run may have finished between the status check and cancel.
+                info = run_info(existing) or {}
+                if info.get("status") == "completed":
+                    completed = True
+                    conclusion = info.get("conclusion") or conclusion
+                else:
+                    sys.stderr.write((result.stdout + result.stderr).rstrip("\n") + "\n")
+                    print("If it already finished, run 'just gh-fetch' to collect it.", file=sys.stderr)
+                    sys.exit(f"error: failed to cancel run {existing}")
+
+        cleanup_branch(recipe_dir)
+        clear_run_id(recipe_dir, existing)
+        if completed:
+            print(f"Discarded finished {rel}: run {existing} ({conclusion or 'unknown'})")
+        else:
+            print(f"Cancelled {rel}: run {existing}")
 
     branch = f"gh-build/{pkg}"
     print(f"Pushing working-copy snapshot for {rel} to {branch}...")
