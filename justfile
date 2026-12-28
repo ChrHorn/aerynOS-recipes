@@ -24,6 +24,10 @@ build: (_build build_file)
 gh-build directory:
     cd "{{ invocation_directory() }}" && "{{ gh_recipe }}" build "{{ directory }}"
 
+# Stop a running GitHub build and clean up
+gh-stop path:
+    cd "{{ invocation_directory() }}" && "{{ gh_recipe }}" stop "{{ path }}"
+
 # Check saved GitHub builds and download finished results
 gh-fetch:
     "{{ gh_recipe }}" fetch

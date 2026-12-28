@@ -275,6 +275,28 @@ def cmd_build(directory: str) -> None:
     print("Use 'just gh-fetch' to collect the result.")
 
 
+def cmd_stop(directory: str) -> None:
+    recipe_dir = Path(directory).resolve()
+    if recipe_dir.parent != ROOT / "recipes":
+        sys.exit(f"error: recipe must be under recipes/: {directory}")
+
+    rel = display_path(recipe_dir)
+    try:
+        run_id = read_run_id(recipe_dir)
+    except RecipeError as error:
+        sys.exit(f"error: {error}")
+
+    result = gh("run", "cancel", run_id, cwd=ROOT, check=False)
+    if result.returncode != 0:
+        sys.stderr.write((result.stdout + result.stderr).rstrip("\n") + "\n")
+        sys.exit(f"error: failed to cancel run {run_id}")
+
+    url = run_url(run_id)
+    print(f"Stopped {rel}: run {run_id}{f' {url}' if url else ''}")
+    cleanup_branch(recipe_dir)
+    clear_run_id(recipe_dir, run_id)
+
+
 def fetch_one(recipe_dir: Path) -> int:
     display = display_path(recipe_dir)
 
@@ -380,6 +402,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     subparsers = parser.add_subparsers(dest="command", required=True)
     build_parser = subparsers.add_parser("build", help="trigger a recipe build on GitHub")
     build_parser.add_argument("directory", help="path to the package directory")
+    stop_parser = subparsers.add_parser("stop", help="cancel a running recipe build")
+    stop_parser.add_argument("directory", help="path to the package directory")
     subparsers.add_parser(
         "fetch", help="check saved builds in the current directory tree and download results"
     )
@@ -399,6 +423,9 @@ def main(argv: list[str]) -> int:
     args = parse_args(argv)
     if args.command == "build":
         cmd_build(args.directory)
+        return 0
+    if args.command == "stop":
+        cmd_stop(args.directory)
         return 0
     if args.command == "watch":
         return cmd_watch(args.interval)
