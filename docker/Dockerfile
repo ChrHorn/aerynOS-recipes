@@ -26,6 +26,7 @@ RUN apt-get update \
         ca-certificates \
         git \
         iproute2 \
+        yq \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy binaries
