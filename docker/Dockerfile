@@ -26,11 +26,14 @@ RUN apt-get update \
         ca-certificates \
         git \
         iproute2 \
-        yq \
     && rm -rf /var/lib/apt/lists/*
 
+# Install yq
+ADD --chmod=755 \
+    https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 \
+    /usr/local/bin/yq
+
 # Copy binaries
-COPY --from=ghcr.io/casey/just:latest /just /usr/local/bin/just
 COPY --from=builder /root/.local/bin/boulder /usr/local/bin/boulder
 COPY --from=builder /root/.local/bin/moss /usr/local/bin/moss
 
