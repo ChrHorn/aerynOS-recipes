@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 aerynOS Developers
+# SPDX-License-Identifier: MPL-2.0
+
+name        : dotter
+version     : "0.13.5"
+release     : 1
+homepage    : https://github.com/SuperCuber/dotter
+upstreams   :
+    - https://github.com/SuperCuber/dotter/archive/refs/tags/v0.13.5.tar.gz : 4ce8550c53db13ddebd683828ee954bf71caed010b3337b291bc5a536aeddc18
+summary     : A dotfile manager and templater
+description : |
+    A dotfile manager and templater
+license     :  Unlicense
+checkdeps   :
+    - binary(which)
+networking  : true
+setup       : |
+    %cargo_fetch
+build       : |
+    %cargo_build
+install     : |
+    %cargo_install
+check       : |
+    %cargo_test
