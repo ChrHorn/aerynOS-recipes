@@ -24,8 +24,10 @@ FROM debian:trixie-slim AS final
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
+        curl \
         git \
         iproute2 \
+        jq \
     && rm -rf /var/lib/apt/lists/*
 
 # Install yq

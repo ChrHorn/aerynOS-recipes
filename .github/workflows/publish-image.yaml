@@ -5,7 +5,7 @@ on:
   push:
     paths:
       - 'docker/Dockerfile'
-      - '.github/workflows/publish-image.yml'
+      - '.github/workflows/publish-image.yaml'
   schedule:
   - cron: '0 6 * * 1'
   workflow_dispatch:

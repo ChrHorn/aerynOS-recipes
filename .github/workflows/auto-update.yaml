@@ -1,0 +1,213 @@
+name: Auto update packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Trigger repository publishing after committing updates
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+env:
+  ARTIFACT_DIR: ${{ github.workspace }}/.ci-artifacts
+
+jobs:
+  check-updates:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/chrhorn/boulder-toolchain:latest
+    permissions:
+      contents: read
+      packages: read
+
+    outputs:
+      packages: ${{ steps.check.outputs.packages }}
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Check updates
+        id: check
+        run: |
+          set -euo pipefail
+
+          packages=()
+
+          for stone_file in recipes/*/stone.yaml; do
+            recipe_dir="${stone_file%/stone.yaml}"
+            package="${recipe_dir#recipes/}"
+
+            if ! ./scripts/update-recipe.sh "$recipe_dir"; then
+              echo "::warning::Failed to update $package, skipping"
+              continue
+            fi
+
+            if ! git diff --quiet -- "$recipe_dir"; then
+              packages+=("$package")
+            fi
+          done
+
+          packages_json="$(jq -cn --args '$ARGS.positional' -- "${packages[@]}")"
+          echo "packages=$packages_json" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.package }}
+    needs: check-updates
+    if: ${{ needs.check-updates.outputs.packages != '[]' }}
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/chrhorn/boulder-toolchain:latest
+      options: --privileged
+    permissions:
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.check-updates.outputs.packages || '[]') }}
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Update package
+        run: ./scripts/update-recipe.sh "recipes/${{ matrix.package }}"
+
+      - name: Build package
+        working-directory: recipes/${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          boulder $BOULDER_ARGS build -u stone.yaml -p default-x86_64
+
+      - name: Archive recipe changes
+        env:
+          PACKAGE_DIR: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p "$ARTIFACT_DIR"
+          tar -cf "$ARTIFACT_DIR/recipe-$PACKAGE_DIR.tar" \
+            --exclude='*.stone' \
+            -C "$GITHUB_WORKSPACE/recipes/$PACKAGE_DIR" .
+
+      - name: Upload package
+        uses: actions/upload-artifact@v7
+        with:
+          name: stone-${{ matrix.package }}
+          path: recipes/${{ matrix.package }}/*.stone
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Upload recipe changes
+        uses: actions/upload-artifact@v7
+        with:
+          name: recipe-${{ matrix.package }}
+          path: ${{ env.ARTIFACT_DIR }}/recipe-${{ matrix.package }}.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  commit:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Download recipe changes
+        uses: actions/download-artifact@v8
+        with:
+          pattern: recipe-*
+          merge-multiple: true
+          path: incoming
+
+      - name: Commit updates to auto-update branch
+        id: commit
+        run: |
+          set -euo pipefail
+
+          shopt -s nullglob
+          archives=(incoming/recipe-*.tar)
+          if (( ${#archives[@]} == 0 )); then
+            echo "No successful builds to commit"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B auto-update origin/main
+
+          for archive in "${archives[@]}"; do
+            package="${archive#incoming/recipe-}"
+            package="${package%.tar}"
+            target="recipes/$package"
+
+            if [[ ! -d $target ]]; then
+              echo "::warning::Recipe directory not found for $package, skipping"
+              continue
+            fi
+
+            tar -xf "$archive" -C "$target"
+
+            name="$(yq -r '.name' "$target/stone.yaml")"
+            version="$(yq -r '.version' "$target/stone.yaml")"
+
+            git add -A -- "$target"
+
+            if ! git diff --cached --quiet; then
+              git commit -m "Update $name to v$version"
+            fi
+          done
+
+          if git diff --quiet origin/main HEAD; then
+            echo "No recipe changes to commit"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          remote_sha="$(git ls-remote --heads origin auto-update | cut -f1)"
+          git push --force-with-lease="refs/heads/auto-update:$remote_sha" origin HEAD:refs/heads/auto-update
+
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "Pushed recipe updates to auto-update"
+
+  publish:
+    needs: commit
+    if: ${{ inputs.publish && needs.commit.outputs.changed == 'true' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Trigger repository publishing
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ secrets.REPO_DISPATCH_TOKEN }}
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: 'ChrHorn',
+              repo: 'aerynos-repo',
+              workflow_id: 'publish.yaml',
+              ref: 'main',
+              inputs: {
+                source_run_id: String(context.runId)
+              }
+            });
