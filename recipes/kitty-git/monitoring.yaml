@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2025 aerynOS Developers
+# SPDX-License-Identifier: MPL-2.0
+
+releases:
+  id: 17405
+  rss: https://github.com/kovidgoyal/kitty/releases.atom
+security:
+  cpe:
+  - vendor: kitty_project
+    product: kitty
