@@ -1,0 +1,12 @@
+{
+    "userName" : "pollen-greeter",
+    "realName" : "Pollen login screen",
+    "uid" : 26,
+    "gid" : 26,
+    "disposition" : "system",
+    "locked" : false,
+    "homeDirectory": "/var/lib/pollen-greeter",
+    "memberOf": [
+        "video"
+    ]
+}

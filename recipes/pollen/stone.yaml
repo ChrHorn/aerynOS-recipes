@@ -1,0 +1,364 @@
+# spdx-filecopyrighttext: 2027 aerynos developers
+# spdx-license-identifier: mpl-2.0
+
+name        : pollen
+version     : "1.3.1"
+release     : 1
+homepage    : https://pollendesktop.com/
+upstreams   :
+    - git|https://github.com/noctalia-dev/pollen : a72762a4efc462e408583c8ffa957d7d444a50a5
+branch      : main
+summary     : A Linux desktop that's easy to learn and yours to shape
+description : |
+    A Linux desktop that's easy to learn and yours to shape.
+license     : MIT
+builddeps   :
+    - pkgconfig(cairo)
+    - pkgconfig(fontconfig)
+    - pkgconfig(freetype2)
+    - pkgconfig(libacl)
+    - pkgconfig(libarchive)
+    - pkgconfig(libassuan)
+    - pkgconfig(libcurl)
+    - pkgconfig(libdisplay-info)
+    - pkgconfig(libdrm)
+    - pkgconfig(libei-1.0)
+    - pkgconfig(libeis-1.0)
+    - pkgconfig(libical)
+    - pkgconfig(libinput)
+    - pkgconfig(libjxl)
+    - pkgconfig(liblzma)
+    - pkgconfig(libpipewire-0.3)
+    - pkgconfig(libqalculate)
+    - pkgconfig(librsvg-2.0)
+    - pkgconfig(libsecret-1)
+    - pkgconfig(libsodium)
+    - pkgconfig(libudev)
+    - pkgconfig(libwebp)
+    - pkgconfig(libxcrypt)
+    - pkgconfig(md4c)
+    - pkgconfig(nlohmann_json)
+    - pkgconfig(pam)
+    - pkgconfig(pango)
+    - pkgconfig(pixman-1)
+    - pkgconfig(polkit-agent-1)
+    - pkgconfig(sdbus-c++)
+    - pkgconfig(sndfile)
+    - pkgconfig(tomlplusplus)
+    - pkgconfig(wireplumber-0.5)
+    - pkgconfig(wlroots-0.20)
+    - pkgconfig(xcb-ewmh)
+    - pkgconfig(xcb-icccm)
+    - pkgconfig(xcursor)
+    - stb
+rundeps     :
+    - gnome-keyring
+    - luciole
+    - pinetree-pollen
+    - pollen-calc
+    - pollen-desktop
+    - pollen-greeter
+    - pollen-session
+    - pollen-settings
+    - pollen-toolkit
+    - umbriel
+    - xdg-desktop-portal-umbriel
+setup       : |
+    %patch %(pkgdir)/stateless-pam.patch
+    
+    %meson \
+        -Dtests=disabled \
+        -Dumbriel=enabled \
+        -Dportal=enabled \
+        -Dcalculator=enabled \
+        -Dsettings=enabled \
+        -Ddesktop=enabled \
+        -Dluciole=enabled \
+        -Dsession=enabled \
+        -Dgreeter=enabled \
+        -Dgreeter_init=systemd \
+        -Dgreeter_dependencies=dbus.service \
+        -Dgreeter_user=pollen-greeter \
+        -Dgreeter_state_dir=/var/lib/pollen-greeter \
+        -Dumbriel_init=systemd \
+        -Dumbriel_harness=disabled \
+        -Dpinentry=enabled
+build       : |
+    %meson_build
+install     : |
+    %meson_install
+
+    # Main package README
+    %install_file README.md %(installroot)%(docdir)/%(name)/README.md
+
+    # Greeter user
+    %install_file %(pkgdir)/pollen-greeter.group %(installroot)%(libdir)/userdb/pollen-greeter.group
+    ln -s pollen-greeter.group %(installroot)%(libdir)/userdb/26.group
+
+    %install_file %(pkgdir)/pollen-greeter.user %(installroot)%(libdir)/userdb/pollen-greeter.user
+    ln -s pollen-greeter.user %(installroot)%(libdir)/userdb/26.user
+
+    # PAM
+    %install_file %(pkgdir)/pollen-login-greeter.pam %(installroot)%(vendordir)/pam.d/pollen-login-greeter
+    %install_file %(pkgdir)/pollen-login.pam %(installroot)%(vendordir)/pam.d/pollen-login
+
+    # Licenses
+    for package in \
+        umbriel \
+        xdg-desktop-portal-umbriel \
+        "%(name)-toolkit" \
+        "%(name)-calc" \
+        pinentry-pollen \
+        luciole \
+        "%(name)-settings" \
+        "%(name)-desktop" \
+        "%(name)-greeter" \
+        "%(name)-session"
+    do
+        %install_file LICENSE "%(installroot)%(datadir)/licenses/${package}/LICENSE"
+    done
+
+    # Umbriel
+    %install_file umbriel/umbrielfx/LICENSE "%(installroot)%(datadir)/licenses/umbriel/umbrielfx-LICENSE"
+
+    # Portal
+    %install_file portal/LICENSE "%(installroot)%(datadir)/licenses/xdg-desktop-portal-umbriel/portal-LICENSE"
+
+    # Toolkit
+    %install_file toolkit/assets/fonts/tabler-icons-license.txt "%(installroot)%(datadir)/licenses/%(name)-toolkit/tabler-icons-LICENSE"
+    %install_file third_party/wuffs/LICENSE-MIT "%(installroot)%(datadir)/licenses/%(name)-toolkit/wuffs-LICENSE-MIT"
+
+    # Pollen Desktop (Luau)
+    %install_file third_party/luau/LICENSE.txt "%(installroot)%(datadir)/licenses/%(name)-desktop/luau-LICENSE"
+    %install_file third_party/luau/lua_LICENSE.txt "%(installroot)%(datadir)/licenses/%(name)-desktop/luau-lua-LICENSE"
+
+    # Remove dinit files
+    rm -rf "%(installroot)/usr/lib/dinit.d"
+packages    :
+    - umbriel:
+        summary: A Wayland compositor for Pollen desktop that can also work stand-alone 
+        description: |
+            A Wayland compositor built on wlroots, with scrolling, dwindle, master, and stacking layouts, per-output workspaces, window rules, blur, shadows, and fluid animations.
+        rundeps    :
+            - xdg-desktop-portal-umbriel
+        paths      :
+            - /usr/bin/start-umbriel
+            - /usr/bin/start-umbriel-desktop
+            - /usr/bin/umbriel
+
+            - /usr/share/umbriel/
+
+            - /usr/share/icons/hicolor/scalable/apps/umbriel.svg
+            - /usr/share/wayland-sessions/umbriel.desktop
+
+            - /usr/lib/pollen/umbriel-app-icon
+            - /usr/lib/systemd/user/umbriel.service
+            - /usr/lib/systemd/user/umbriel-session.target
+            - /usr/lib/systemd/user/umbriel-shutdown.target
+
+            - /usr/share/bash-completion/completions/umbriel
+            - /usr/share/fish/vendor_completions.d/umbriel.fish
+            - /usr/share/zsh/site-functions/_umbriel
+
+            - /usr/share/licenses/umbriel/LICENSE
+            - /usr/share/licenses/umbriel/umbrielfx-LICENSE
+
+    - xdg-desktop-portal-umbriel:
+        summary: xdg-desktop-portal backend for Umbriel
+        description: |
+            An xdg-desktop-portal backend for the Umbriel compositor, providing the
+            ScreenCast, Screenshot, InputCapture and GlobalShortcuts interfaces.
+        paths      :
+            - /usr/bin/umbriel-global-shortcuts-editor
+
+            - /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.umbriel.service
+            - /usr/share/xdg-desktop-portal/portals/umbriel.portal
+            - /usr/share/xdg-desktop-portal/umbriel-portals.conf
+
+            - /usr/lib/pollen/umbriel-share-picker
+            - /usr/lib/pollen/xdg-desktop-portal-umbriel
+            - /usr/lib/systemd/user/xdg-desktop-portal-umbriel.service
+
+            - /usr/share/licenses/xdg-desktop-portal-umbriel/LICENSE
+            - /usr/share/licenses/xdg-desktop-portal-umbriel/portal-LICENSE
+
+    - "%(name)-toolkit":
+        summary: UI toolkit for Pollen Desktop
+        description: |
+            Pollen's programs share rendering, Wayland support, UI controls, image codecs, application icons and translations.
+        paths      :
+            - /usr/share/pollen-toolkit
+
+            - /usr/lib/pollen/libpollen-toolkit.so
+
+            - /usr/share/licenses/pollen-toolkit/LICENSE
+            - /usr/share/licenses/pollen-toolkit/tabler-icons-LICENSE
+            - /usr/share/licenses/pollen-toolkit/wuffs-LICENSE-MIT
+
+    - "%(name)-calc":
+        summary: A calculator for Pollen Desktop
+        description: |
+            A calculator for Pollen Desktop
+        paths      :
+            - /usr/bin/pollen-calc
+
+            - /usr/share/pollen-calc/
+
+            - /usr/share/applications/dev.noctalia.Pollen.Calculator.desktop
+
+            - /usr/share/licenses/pollen-calc/LICENSE
+
+    - luciole:
+        summary: File manager for Pollen Desktop
+        description: |
+            File manager for Pollen Desktop
+        rundeps    :
+            - binary(7z)
+            - binary(bat)
+            - binary(bwrap)
+            - binary(dconf)
+            - binary(ffmpeg)
+            - binary(ffprobe)
+            - binary(pdfinfo)
+            - binary(pdftoppm)
+            - binary(pkexec)
+            # - binary(xdg-terminal-exec)
+            - glib-networking
+            - glycin-loaders
+            - gsettings-desktop-schemas
+            - gst-thumbnailers
+            - gvfs
+            - gvfs-afc
+            - gvfs-mtp
+            - gvfs-smb
+            - shared-mime-info
+            - xdg-desktop-portal
+        paths      :
+            - /usr/bin/luciole
+
+            - /usr/share/luciole/
+
+            - /usr/share/applications/dev.noctalia.luciole-chooser.desktop
+            - /usr/share/applications/dev.noctalia.luciole.desktop
+            - /usr/share/dbus-1/services/dev.noctalia.luciole.FileManager1.service
+            - /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.luciole.service
+            - /usr/share/icons/hicolor/scalable/apps/dev.noctalia.luciole.svg
+            - /usr/share/licenses/luciole/LICENSE
+            - /usr/share/xdg-desktop-portal/portals/luciole.portal
+
+            - /usr/share/bash-completion/completions/luciole
+            - /usr/share/fish/vendor_completions.d/luciole.fish
+            - /usr/share/zsh/site-functions/_luciole
+
+    - "%(name)-settings":
+        summary: Settings app for Pollen
+        description: |
+            Settings app for Pollen
+        paths      :
+            - /usr/bin/pollen-settings
+
+            - /usr/share/pollen-settings/
+
+            - /usr/share/applications/dev.noctalia.Pollen.Settings.desktop
+            - /usr/share/icons/hicolor/scalable/apps/dev.noctalia.Pollen.Settings.svg
+
+            - /usr/share/licenses/pollen-settings/LICENSE
+
+    - "%(name)-desktop":
+        summary: Pollen desktop components
+        description: |
+            Pollen desktop components
+        rundeps    :
+            - binary(ddcutil)
+            - binary(git)
+            - binary(gpu-screen-recorder)
+            - binary(powerprofilesctl)
+            - binary(upower)
+            - sound-theme-freedesktop
+        paths      :
+            - /usr/bin/pollen-desktop
+            - /usr/bin/pollen-msg
+            - /usr/bin/pollen-polkit
+            - /usr/bin/pollen-theme
+
+            - /usr/share/pollen-desktop/
+
+            - /usr/share/xdg-desktop-portal/portals/pollen.portal
+
+            - /usr/lib/pollen/pollen-desktop-recovery
+
+            - /usr/lib/pollen-desktop/libpollen-calc.so
+
+            - /usr/share/bash-completion/completions/pollen-desktop
+            - /usr/share/bash-completion/completions/pollen-msg
+            - /usr/share/bash-completion/completions/pollen-theme
+            - /usr/share/fish/vendor_completions.d/pollen-desktop.fish
+            - /usr/share/fish/vendor_completions.d/pollen-msg.fish
+            - /usr/share/fish/vendor_completions.d/pollen-theme.fish
+            - /usr/share/zsh/site-functions/_pollen-desktop
+            - /usr/share/zsh/site-functions/_pollen-msg
+            - /usr/share/zsh/site-functions/_pollen-theme
+
+            - /usr/share/licenses/pollen-desktop/LICENSE
+            - /usr/share/licenses/pollen-desktop/luau-LICENSE
+            - /usr/share/licenses/pollen-desktop/luau-lua-LICENSE
+
+    - "%(name)-greeter":
+        summary: cool tools package
+        description: |
+            provides a cool set of tools!
+        paths      :
+            - /usr/bin/pollen-greeter
+            - /usr/bin/pollen-login
+            - /usr/bin/pollen-pam-helper
+
+            - /usr/share/pollen-greeter/
+
+            - /usr/share/dbus-1/system.d/dev.noctalia.Pollen.Greeter.conf
+            - /usr/share/dbus-1/system-services/dev.noctalia.Pollen.Greeter.service
+            - /usr/share/defaults/pam.d/pollen-login
+            - /usr/share/defaults/pam.d/pollen-login-greeter
+            - /usr/share/polkit-1/actions/dev.noctalia.pollen.greeter.policy
+
+            - /usr/lib/pollen/pollen-login-appearance
+            - /usr/lib/security/pam_pollen_keyring.so
+            - /usr/lib/systemd/system/pollen-login.service
+            - /usr/lib/tmpfiles.d/pollen-greeter.conf
+
+            - /usr/lib/userdb/26.group
+            - /usr/lib/userdb/26.user
+            - /usr/lib/userdb/pollen-greeter.group
+            - /usr/lib/userdb/pollen-greeter.user
+
+            - /usr/share/licenses/pollen-greeter/LICENSE
+
+    - "%(name)-session":
+        summary: cool tools package
+        description: |
+            provides a cool set of tools!
+        rundeps    :
+            - xdg-desktop-portal-gtk
+        paths      :
+            - /usr/bin/pollen-session
+
+            - /usr/share/icons/hicolor/scalable/apps/pollen.svg
+            - /usr/share/pollen-session/umbriel.toml
+            - /usr/share/wayland-sessions/pollen.desktop
+            - /usr/share/xdg-desktop-portal/pollen-portals.conf
+
+            - /usr/lib/systemd/user/pollen-desktop.service
+            - /usr/lib/systemd/user/pollen-polkit.service
+            - /usr/lib/systemd/user/umbriel@pollen.service
+
+            - /usr/share/licenses/pollen-session/LICENSE
+
+    - "pinetree-%(name)":
+        summary: cool tools package
+        description: |
+            provides a cool set of tools!
+        paths      :
+            - /usr/bin/pinentry-pollen
+
+            - /usr/share/pinentry-pollen/
+
+            - /usr/share/licenses/pinentry-pollen/LICENSE

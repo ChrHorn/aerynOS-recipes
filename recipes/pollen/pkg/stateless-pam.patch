@@ -1,0 +1,13 @@
+diff --git a/greeter/src/auth/policy.h b/greeter/src/auth/policy.h
+index b8b70bb64b..91d220f468 100644
+--- a/greeter/src/auth/policy.h
++++ b/greeter/src/auth/policy.h
+@@ -8,7 +8,7 @@
+   enum class Method { Interactive, Fingerprint, Face };
+ 
+   inline constexpr auto kKeyring = "POLLEN_LOGIN_KEYRING";
+-  inline constexpr auto kPolicyDir = "/etc/pam.d";
++  inline constexpr auto kPolicyDir = "/usr/share/defaults/pam.d";
+   inline constexpr auto kLoginFingerprint = "pollen-login-fingerprint";
+   inline constexpr auto kLoginFace = "pollen-login-face";
+   inline constexpr auto kUnlockFingerprint = "pollen-unlock-fingerprint";
