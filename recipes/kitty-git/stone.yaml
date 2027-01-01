@@ -20,13 +20,16 @@ builddeps   :
     - binary(sphinx-build)
     - binary(tic)
     - pkgconfig(dbus-1)
+    - pkgconfig(fribidi)
     - pkgconfig(gl)
     - pkgconfig(harfbuzz)
     - pkgconfig(lcms2)
     - pkgconfig(libcrypto)
     - pkgconfig(libxxhash)
+    - pkgconfig(libzstd)
     - pkgconfig(python3)
     - pkgconfig(simde)
+    - pkgconfig(slang-compiler)
     - pkgconfig(wayland-protocols)
     - pkgconfig(wayland-scanner)
     - pkgconfig(xcursor)
@@ -60,11 +63,11 @@ install     : |
 packages    :
     - "%(name)":
         rundeps:
-            - "terminfo-%(name)"
+            - terminfo-kitty
             - binary(slangc)
             - ca-certificates
 
-    - "terminfo-%(name)":
+    - terminfo-kitty:
         summary: Terminfo for %(name)
         description: Terminfo for %(name), split out so that it can be used from ncurses
         paths:
