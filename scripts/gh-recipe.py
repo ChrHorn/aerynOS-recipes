@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WORKFLOW = "build.yaml"
+WORKFLOW = "build-package.yaml"
 
 
 class RecipeError(Exception):

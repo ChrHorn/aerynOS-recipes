@@ -12,9 +12,6 @@ on:
 permissions:
   contents: read
 
-env:
-  ARTIFACT_DIR: ${{ github.workspace }}/.ci-artifacts
-
 jobs:
   check-updates:
     runs-on: ubuntu-latest
@@ -68,10 +65,6 @@ jobs:
     name: Build ${{ matrix.package }}
     needs: check-updates
     if: ${{ needs.check-updates.outputs.packages != '[]' }}
-    runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/chrhorn/boulder-toolchain:latest
-      options: --privileged
     permissions:
       contents: read
 
@@ -80,48 +73,11 @@ jobs:
       matrix:
         package: ${{ fromJSON(needs.check-updates.outputs.packages || '[]') }}
 
-    steps:
-      - name: Checkout main
-        uses: actions/checkout@v7
-        with:
-          ref: main
-
-      - name: Update package
-        run: ./scripts/update-recipe.sh "recipes/${{ matrix.package }}"
-
-      - name: Build package
-        working-directory: recipes/${{ matrix.package }}
-        run: |
-          set -euo pipefail
-          boulder $BOULDER_ARGS build -u stone.yaml -p default-x86_64
-
-      - name: Archive recipe changes
-        env:
-          PACKAGE_DIR: ${{ matrix.package }}
-        run: |
-          set -euo pipefail
-
-          mkdir -p "$ARTIFACT_DIR"
-          tar -cf "$ARTIFACT_DIR/recipe-$PACKAGE_DIR.tar" \
-            --exclude='*.stone' \
-            -C "$GITHUB_WORKSPACE/recipes/$PACKAGE_DIR" .
-
-      - name: Upload package
-        uses: actions/upload-artifact@v7
-        with:
-          name: stone-${{ matrix.package }}
-          path: recipes/${{ matrix.package }}/*.stone
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
-
-      - name: Upload recipe changes
-        uses: actions/upload-artifact@v7
-        with:
-          name: recipe-${{ matrix.package }}
-          path: ${{ env.ARTIFACT_DIR }}/recipe-${{ matrix.package }}.tar
-          if-no-files-found: error
-          retention-days: 1
+    uses: ./.github/workflows/build-package.yaml
+    with:
+      package: ${{ matrix.package }}
+      update: true
+      ref: main
 
   commit:
     needs: build
@@ -201,20 +157,8 @@ jobs:
   publish:
     needs: commit
     if: ${{ inputs.publish && needs.commit.outputs.changed == 'true' }}
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Trigger repository publishing
-        uses: actions/github-script@v9
-        with:
-          github-token: ${{ secrets.REPO_DISPATCH_TOKEN }}
-          script: |
-            await github.rest.actions.createWorkflowDispatch({
-              owner: 'ChrHorn',
-              repo: 'aerynos-repo',
-              workflow_id: 'publish.yaml',
-              ref: 'main',
-              inputs: {
-                source_run_id: String(context.runId)
-              }
-            });
+    uses: ./.github/workflows/publish-package.yaml
+    with:
+      source_run_id: ${{ github.run_id }}
+    secrets:
+      REPO_DISPATCH_TOKEN: ${{ secrets.REPO_DISPATCH_TOKEN }}

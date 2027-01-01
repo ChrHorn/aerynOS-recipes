@@ -1,0 +1,111 @@
+name: Build aerynOS Package
+
+run-name: Build ${{ inputs.package }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Package to build
+        required: true
+        type: string
+      publish:
+        description: Trigger repository publishing after building
+        required: false
+        default: false
+        type: boolean
+  workflow_call:
+    inputs:
+      package:
+        description: Package to build
+        required: true
+        type: string
+      update:
+        description: Update the recipe before building
+        required: false
+        default: false
+        type: boolean
+      ref:
+        description: Git ref to check out (defaults to the triggering ref)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/chrhorn/boulder-toolchain:latest
+      # Fix EPERM: Operation not permitted
+      options: --privileged
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Update package
+        if: ${{ inputs.update }}
+        run: ./scripts/update-recipe.sh "recipes/${{ inputs.package }}"
+
+      - name: Build package
+        working-directory: recipes/${{ inputs.package }}
+        run: |
+          set -euo pipefail
+          boulder $BOULDER_ARGS build -u stone.yaml -p default-x86_64
+
+      - name: Archive package
+        if: ${{ !inputs.update }}
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          tar -czf "$GITHUB_WORKSPACE/$PACKAGE.tar.gz" \
+            -C "$GITHUB_WORKSPACE/recipes" "$PACKAGE"
+
+      - name: Upload package artifact
+        if: ${{ !inputs.update }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.package }}
+          path: ${{ github.workspace }}/${{ inputs.package }}.tar.gz
+
+      - name: Upload stone
+        uses: actions/upload-artifact@v7
+        with:
+          name: stone-${{ inputs.package }}
+          path: recipes/${{ inputs.package }}/*.stone
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Archive recipe
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/recipe-artifacts"
+          tar -cf "$RUNNER_TEMP/recipe-artifacts/recipe-$PACKAGE.tar" \
+            --exclude='*.stone' \
+            -C "$GITHUB_WORKSPACE/recipes/$PACKAGE" .
+
+      - name: Upload recipe
+        uses: actions/upload-artifact@v7
+        with:
+          name: recipe-${{ inputs.package }}
+          path: ${{ runner.temp }}/recipe-artifacts/recipe-${{ inputs.package }}.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    uses: ./.github/workflows/publish-package.yaml
+    with:
+      source_run_id: ${{ github.run_id }}
+    secrets:
+      REPO_DISPATCH_TOKEN: ${{ secrets.REPO_DISPATCH_TOKEN }}
