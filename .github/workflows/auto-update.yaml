@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   check-updates:
@@ -67,6 +68,7 @@ jobs:
     if: ${{ needs.check-updates.outputs.packages != '[]' }}
     permissions:
       contents: read
+      packages: read
 
     strategy:
       fail-fast: false
