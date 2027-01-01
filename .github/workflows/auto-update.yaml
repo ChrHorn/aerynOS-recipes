@@ -38,11 +38,18 @@ jobs:
         run: |
           set -euo pipefail
 
+          mapfile -t requested < auto-update-packages.txt
+
           packages=()
 
-          for stone_file in recipes/*/stone.yaml; do
-            recipe_dir="${stone_file%/stone.yaml}"
-            package="${recipe_dir#recipes/}"
+          for package in "${requested[@]}"; do
+            [[ -n $package ]] || continue
+
+            recipe_dir="recipes/$package"
+            if [[ ! -f "$recipe_dir/stone.yaml" ]]; then
+              echo "::warning::Package '$package' listed in auto-update-packages.txt not found in recipes/, skipping"
+              continue
+            fi
 
             if ! ./scripts/update-recipe.sh "$recipe_dir"; then
               echo "::warning::Failed to update $package, skipping"
